@@ -4,18 +4,43 @@
 SHELL_FLAGS=$(set +o)
 set -x -eu -o pipefail
 
-MINOR_VERSION="${1:?Must provide a minor version number, like '26', as the only argument}"
+if [ $# -eq 1 ]; then
+  RELEASE_CHANNEL_DATA=$(curl -sS --fail https://update.rke2.io/v1-release/channels | yq ".data[]")
+  LATEST_TAG_NAME=$(yq -p=json "select(.id == \"v1.$1\") | .latest" <<< "$RELEASE_CHANNEL_DATA")
+  LATEST_RELEASE_VERSION=$(yq -p=json 'select(.id == "latest") | .latest' <<< "$RELEASE_CHANNEL_DATA")
+  STABLE_RELEASE_VERSION=$(yq -p=json 'select(.id == "stable") | .latest' <<< "$RELEASE_CHANNEL_DATA")
+elif [ $# -gt 1 ] && [ $# -lt 4 ]; then
+  LATEST_TAG_NAME="$2"
+  if [ "${3+x}" = "latest" ]; then
+    LATEST_RELEASE_VERSION="$2"
+    STABLE_RELEASE_VERSION=X
+  elif [ "${3+x}" = "stable" ]; then
+    LATEST_RELEASE_VERSION=X
+    STABLE_RELEASE_VERSION="$2"
+  else
+    LATEST_RELEASE_VERSION=X
+    STABLE_RELEASE_VERSION=X
+  fi
+else
+  cat << EOF
+
+USAGE: $0 MINOR [LATEST_TAG [SPECIAL]]
+
+  MINOR:    Minor version to update, e.g. '37'
+  LATEST:   Latest tag to update to, e.g. 'v1.37.3+rke2r1',
+            to be used when https://update.rke2.io is down
+  SPECIAL:  Either 'latest' or 'stable', sets rke2_latest or rke2_stable
+
+EOF
+  exit 1
+fi
+MINOR_VERSION="$1"
 
 WORKDIR=$(cd $(dirname ${BASH_SOURCE[0]}) && pwd -P)
 mkdir --parents --verbose "${WORKDIR}/1_${MINOR_VERSION}"
 
 NIXPKGS_ROOT="$(git rev-parse --show-toplevel)/"
 OLD_VERSION="$(nix-instantiate --eval -E "(import $NIXPKGS_ROOT. {}).rke2_1_${MINOR_VERSION}.version or \"0\"" | tr -d '"')"
-
-RELEASE_CHANNEL_DATA=$(curl -sS --fail https://update.rke2.io/v1-release/channels | yq ".data[]")
-LATEST_TAG_NAME=$(yq -p=json "select(.id == \"v1.$MINOR_VERSION\") | .latest" <<< "$RELEASE_CHANNEL_DATA")
-LATEST_RELEASE_VERSION=$(yq -p=json 'select(.id == "latest") | .latest' <<< "$RELEASE_CHANNEL_DATA")
-STABLE_RELEASE_VERSION=$(yq -p=json 'select(.id == "stable") | .latest' <<< "$RELEASE_CHANNEL_DATA")
 
 RKE2_VERSION=${LATEST_TAG_NAME/v/}
 RKE2_COMMIT=$(curl -sS --fail "https://api.github.com/repos/rancher/rke2/git/refs/tags/${LATEST_TAG_NAME}" | yq '.object.sha')
