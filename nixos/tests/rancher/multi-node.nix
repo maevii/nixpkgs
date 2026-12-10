@@ -228,6 +228,11 @@ in
       server.succeed("kubectl wait --timeout=-1s --for=condition=Ready node/server2")
       server.succeed("kubectl wait --timeout=-1s --for=condition=Ready node/agent")
 
+      ${lib.optionalString (rancherDistro == "rke2") ''
+        # Wait for canal config to be applied
+        server.wait_until_succeeds("kubectl get -n kube-system helmchartconfig rke2-canal")
+      ''}
+
       # Now create a pod on each node via a daemonset and verify they can talk to each other.
       server.succeed("kubectl apply -f ${networkTestDaemonset}")
       server.wait_until_succeeds("kubectl rollout status daemonset test")
